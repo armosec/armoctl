@@ -45,7 +45,8 @@ func extractAPIMessage(body []byte, status int) string {
 	return http.StatusText(status)
 }
 
-var ECSSummary = []string{"clusterARN", "name", "region", "accountID", "status", "lastSeen"}
+// ECSSummary lists the default columns; the names are the backend's JSON fields.
+var ECSSummary = []string{"clusterARN", "clusterName", "region", "awsAccountID", "operatorStatus", "lastKeepAlive"}
 
 type Field struct {
 	Name string
@@ -55,10 +56,11 @@ type Field struct {
 func Cheatsheet() []Field {
 	return []Field{
 		{"clusterARN", "AWS ECS cluster ARN."},
-		{"name", "Cluster name."},
+		{"clusterName", "Cluster name."},
 		{"region", "AWS region."},
-		{"accountID", "AWS account ID."},
-		{"status", "Connection status."},
-		{"lastSeen", "RFC3339 last-seen time."},
+		{"awsAccountID", "AWS account ID."},
+		{"operatorStatus", "Connection status reported for the ECS operator: PENDING, HEALTHY or DISCONNECTED."},
+		{"operatorVersion", "Version of the ECS operator running in the cluster."},
+		{"lastKeepAlive", "RFC3339 time of the operator's last keepalive."},
 	}
 }

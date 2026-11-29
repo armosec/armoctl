@@ -1,9 +1,10 @@
-package operator
+package cluster
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,27 +16,27 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 )
 
-// StackParams contains the parameters for creating a CloudFormation stack.
-type StackParams struct {
-	StackName      string
-	Region         string
-	ClusterName    string
-	CustomerGUID   string
-	AccessKey      string
-	APIUrl         string
-	OperatorImage  string
-	CloudWatchLogs string
+// StackInput is everything needed to create the ARMO stack for a cluster:
+// the template and parameters ARMO returned in the stack link, plus the
+// launch type parameters and tags armoctl adds.
+type StackInput struct {
+	Region      string
+	StackName   string
+	TemplateURL string
+	Params      map[string]string
+	Tags        map[string]string
 }
 
 // StackOutput contains the outputs from a CloudFormation stack.
 type StackOutput struct {
-	StackName                    string
-	Status                       string
-	StatusReason                 string
-	CreationTime                 time.Time
-	LastUpdatedTime              *time.Time
-	EcsOperatorServiceArn        string
-	EcsOperatorTaskDefinitionArn string
+	StackName       string
+	Status          string
+	StatusReason    string
+	CreationTime    time.Time
+	LastUpdatedTime *time.Time
+	// Outputs and Parameters are the stack's outputs and parameter values by key.
+	Outputs    map[string]string
+	Parameters map[string]string
 }
 
 // newCFClient creates a CloudFormation client for the specified region.
@@ -47,50 +48,116 @@ func newCFClient(ctx context.Context, region string) (*cloudformation.Client, er
 	return cloudformation.NewFromConfig(cfg), nil
 }
 
-// CreateStack creates a new CloudFormation stack with the operator template.
-func CreateStack(ctx context.Context, params StackParams) error {
-	client, err := newCFClient(ctx, params.Region)
+// StackFailedError reports a stack that reached a terminal failed status.
+// Any other error from waiting (interrupted, AWS not reachable) leaves the
+// outcome unknown: CloudFormation may still complete the stack.
+type StackFailedError struct {
+	Status string
+	Reason string
+}
+
+func (e *StackFailedError) Error() string {
+	return fmt.Sprintf("stack creation failed: %s - %s", e.Status, e.Reason)
+}
+
+// managedByTagKey marks stacks armoctl created.
+const managedByTagKey = "armo.io/managed-by"
+
+// buildCreateStackInput turns in into the CloudFormation request. Parameters
+// and tags are sorted by key so the request is stable.
+func buildCreateStackInput(in StackInput) *cloudformation.CreateStackInput {
+	params := make([]cftypes.Parameter, 0, len(in.Params))
+	for _, key := range sortedKeys(in.Params) {
+		params = append(params, cftypes.Parameter{ParameterKey: aws.String(key), ParameterValue: aws.String(in.Params[key])})
+	}
+
+	tagValues := map[string]string{managedByTagKey: "armoctl"}
+	for k, v := range in.Tags {
+		tagValues[k] = v
+	}
+	tags := make([]cftypes.Tag, 0, len(tagValues))
+	for _, key := range sortedKeys(tagValues) {
+		tags = append(tags, cftypes.Tag{Key: aws.String(key), Value: aws.String(tagValues[key])})
+	}
+
+	return &cloudformation.CreateStackInput{
+		StackName:    aws.String(in.StackName),
+		TemplateURL:  aws.String(in.TemplateURL),
+		Parameters:   params,
+		Capabilities: []cftypes.Capability{cftypes.CapabilityCapabilityNamedIam},
+		Tags:         tags,
+	}
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// CreateStack creates the ARMO CloudFormation stack for a cluster.
+func CreateStack(ctx context.Context, in StackInput) error {
+	client, err := newCFClient(ctx, in.Region)
 	if err != nil {
 		return err
 	}
 
-	// Check if stack already exists
-	exists, err := stackExists(ctx, client, params.StackName)
+	exists, err := stackExists(ctx, client, in.StackName)
 	if err != nil {
 		return err
 	}
 	if exists {
-		return fmt.Errorf("stack %q already exists. Use 'armoctl ecs operator uninstall' first", params.StackName)
+		return fmt.Errorf("stack %q already exists; run 'armoctl ecs cluster disconnect' first, or 'armoctl ecs cluster upgrade' to update it", in.StackName)
 	}
 
-	// Build CloudFormation parameters
-	cfParams := []cftypes.Parameter{
-		{ParameterKey: aws.String("Region"), ParameterValue: aws.String(params.Region)},
-		{ParameterKey: aws.String("EcsClusterName"), ParameterValue: aws.String(params.ClusterName)},
-		{ParameterKey: aws.String("CustomerGuid"), ParameterValue: aws.String(params.CustomerGUID)},
-		{ParameterKey: aws.String("AccessKey"), ParameterValue: aws.String(params.AccessKey)},
-		{ParameterKey: aws.String("ApiUrl"), ParameterValue: aws.String(params.APIUrl)},
-		{ParameterKey: aws.String("EcsOperatorImage"), ParameterValue: aws.String(params.OperatorImage)},
-		{ParameterKey: aws.String("CloudWatchLogsGroupName"), ParameterValue: aws.String(params.CloudWatchLogs)},
-	}
-
-	_, err = client.CreateStack(ctx, &cloudformation.CreateStackInput{
-		StackName:    aws.String(params.StackName),
-		TemplateBody: aws.String(CloudFormationTemplate),
-		Parameters:   cfParams,
-		Capabilities: []cftypes.Capability{
-			cftypes.CapabilityCapabilityNamedIam,
-		},
-		Tags: []cftypes.Tag{
-			{Key: aws.String("armo.io/managed-by"), Value: aws.String("armoctl")},
-			{Key: aws.String("armo.io/cluster"), Value: aws.String(params.ClusterName)},
-		},
-	})
+	declared, err := templateParameters(ctx, client, in.TemplateURL)
 	if err != nil {
+		return err
+	}
+	in.Params = filterParams(in.Params, declared)
+
+	if _, err := client.CreateStack(ctx, buildCreateStackInput(in)); err != nil {
 		return fmt.Errorf("creating stack: %w", err)
 	}
-
 	return nil
+}
+
+// templateParameters returns the parameters the template declares.
+func templateParameters(ctx context.Context, client *cloudformation.Client, templateURL string) (map[string]bool, error) {
+	out, err := client.GetTemplateSummary(ctx, &cloudformation.GetTemplateSummaryInput{TemplateURL: aws.String(templateURL)})
+	if err != nil {
+		return nil, fmt.Errorf("reading ARMO's stack template: %w", err)
+	}
+	declared := make(map[string]bool, len(out.Parameters))
+	for _, p := range out.Parameters {
+		declared[aws.ToString(p.ParameterKey)] = true
+	}
+	return declared, nil
+}
+
+// filterParams drops the parameters the template does not declare. ARMO's
+// stack link carries some the template ignores; the CloudFormation console
+// skips those silently, the API rejects the whole request.
+func filterParams(params map[string]string, declared map[string]bool) map[string]string {
+	out := make(map[string]string, len(params))
+	for k, v := range params {
+		if declared[k] {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// StackExists reports whether the stack exists (and is not deleted).
+func StackExists(ctx context.Context, region, stackName string) (bool, error) {
+	client, err := newCFClient(ctx, region)
+	if err != nil {
+		return false, err
+	}
+	return stackExists(ctx, client, stackName)
 }
 
 // WaitForStackCreate waits for the stack creation to complete.
@@ -128,7 +195,7 @@ func WaitForStackCreate(ctx context.Context, region, stackName string, progress 
 				if reason == "" {
 					reason = "check CloudFormation console for details"
 				}
-				return output, fmt.Errorf("stack creation failed: %s - %s", output.Status, reason)
+				return output, &StackFailedError{Status: output.Status, Reason: reason}
 			}
 			// Still in progress, continue waiting
 		}
@@ -287,16 +354,13 @@ func describeStack(ctx context.Context, client *cloudformation.Client, stackName
 		result.LastUpdatedTime = stack.LastUpdatedTime
 	}
 
-	// Extract outputs
+	result.Outputs = make(map[string]string, len(stack.Outputs))
 	for _, out := range stack.Outputs {
-		key := aws.ToString(out.OutputKey)
-		value := aws.ToString(out.OutputValue)
-		switch key {
-		case "EcsOperatorServiceArn":
-			result.EcsOperatorServiceArn = value
-		case "EcsOperatorTaskDefinitionArn":
-			result.EcsOperatorTaskDefinitionArn = value
-		}
+		result.Outputs[aws.ToString(out.OutputKey)] = aws.ToString(out.OutputValue)
+	}
+	result.Parameters = make(map[string]string, len(stack.Parameters))
+	for _, p := range stack.Parameters {
+		result.Parameters[aws.ToString(p.ParameterKey)] = aws.ToString(p.ParameterValue)
 	}
 
 	return result, nil
@@ -420,42 +484,51 @@ func GetRecentLogs(ctx context.Context, region, logGroup string, limit int) ([]L
 	return entries, nil
 }
 
-// upgradeStackParams keeps every stack parameter at its previous value
-// except EcsOperatorImage, which is set to image.
-func upgradeStackParams(image string) []cftypes.Parameter {
-	keep := func(key string) cftypes.Parameter {
-		return cftypes.Parameter{ParameterKey: aws.String(key), UsePreviousValue: aws.Bool(true)}
+// keepParams asks CloudFormation to keep the current value of every given
+// stack parameter.
+func keepParams(keys []string) []cftypes.Parameter {
+	sorted := append([]string(nil), keys...)
+	sort.Strings(sorted)
+	params := make([]cftypes.Parameter, 0, len(sorted))
+	for _, key := range sorted {
+		params = append(params, cftypes.Parameter{ParameterKey: aws.String(key), UsePreviousValue: aws.Bool(true)})
 	}
-	return []cftypes.Parameter{
-		keep("Region"),
-		keep("EcsClusterName"),
-		keep("CustomerGuid"),
-		keep("AccessKey"),
-		keep("ApiUrl"),
-		{ParameterKey: aws.String("EcsOperatorImage"), ParameterValue: aws.String(image)},
-		keep("CloudWatchLogsGroupName"),
-	}
+	return params
 }
 
 // isNoUpdatesError reports CloudFormation's answer to an update that would
-// change nothing (the stack already runs that image).
+// change nothing (the stack is already up to date).
 func isNoUpdatesError(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "No updates are to be performed")
 }
 
-// UpdateOperatorImage points the operator stack at image, keeping the
-// template and every other parameter. It returns false, nil when the stack
-// already runs that image.
-func UpdateOperatorImage(ctx context.Context, region, stackName, image string) (bool, error) {
+// UpdateStackTemplate moves the stack to the template at templateURL,
+// keeping every parameter the stack already has (parameters new in the
+// template take their defaults). It returns false, nil when the stack is
+// already on that template.
+func UpdateStackTemplate(ctx context.Context, region, stackName, templateURL string) (bool, error) {
 	client, err := newCFClient(ctx, region)
 	if err != nil {
 		return false, err
 	}
+	current, err := describeStack(ctx, client, stackName)
+	if err != nil {
+		return false, err
+	}
+	declared, err := templateParameters(ctx, client, templateURL)
+	if err != nil {
+		return false, err
+	}
+	// A parameter the new template no longer declares cannot be passed on.
+	keys := make([]string, 0, len(current.Parameters))
+	for k := range filterParams(current.Parameters, declared) {
+		keys = append(keys, k)
+	}
 	_, err = client.UpdateStack(ctx, &cloudformation.UpdateStackInput{
-		StackName:           aws.String(stackName),
-		UsePreviousTemplate: aws.Bool(true),
-		Parameters:          upgradeStackParams(image),
-		Capabilities:        []cftypes.Capability{cftypes.CapabilityCapabilityNamedIam},
+		StackName:    aws.String(stackName),
+		TemplateURL:  aws.String(templateURL),
+		Parameters:   keepParams(keys),
+		Capabilities: []cftypes.Capability{cftypes.CapabilityCapabilityNamedIam},
 	})
 	if isNoUpdatesError(err) {
 		return false, nil

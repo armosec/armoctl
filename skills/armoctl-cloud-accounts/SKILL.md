@@ -10,8 +10,8 @@ Cloud accounts is the AWS-side onboarding surface. Today it covers ECS account c
 ## Commands
 
 - `ecs` — ECS cluster connections
-- `ecs connect [cluster-arn]` — Get the CloudFormation install link for an ECS cluster
-- `ecs disconnect [cluster-arn]` — Disconnect an ECS cluster from ARMO
+- `ecs connect [cluster-arn]` — Print the CloudFormation install link of a registered ECS cluster (to connect a cluster, use 'armoctl ecs cluster connect')
+- `ecs disconnect [cluster-arn]` — Remove an ECS cluster from ARMO (registration only; 'armoctl ecs cluster disconnect' also deletes the stack)
 - `ecs list` — List ECS cluster connections
 - `fields` — Print the ECS cluster resource cheatsheet
 
@@ -32,15 +32,16 @@ This holds even when the host auto-approves `armoctl` commands.
 | Field | Description |
 |---|---|
 | `clusterARN` | AWS ECS cluster ARN. |
-| `name` | Cluster name. |
+| `clusterName` | Cluster name. |
 | `region` | AWS region. |
-| `accountID` | AWS account ID. |
-| `status` | Connection status. |
-| `lastSeen` | RFC3339 last-seen time. |
+| `awsAccountID` | AWS account ID. |
+| `operatorStatus` | Connection status reported for the ECS operator: PENDING, HEALTHY or DISCONNECTED. |
+| `operatorVersion` | Version of the ECS operator running in the cluster. |
+| `lastKeepAlive` | RFC3339 time of the operator's last keepalive. |
 
 ## Field semantics
 
-**`status`** — Connection status: connected / pending / failed. 'pending' means CloudFormation rollout is still in progress.
+**`operatorStatus`** — PENDING: registered, the ECS operator has not reported yet (the CloudFormation stack is missing or still starting). HEALTHY: the operator reports in. DISCONNECTED: no keepalive for 30 minutes. Connect a cluster with 'armoctl ecs cluster connect'.
 
 ## Recipes
 

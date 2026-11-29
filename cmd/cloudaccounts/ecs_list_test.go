@@ -36,7 +36,7 @@ func TestECSList_PostsList(t *testing.T) {
 			t.Errorf("body missing pageNum/pageSize: %v", body)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"response": []map[string]any{{"clusterARN": "arn:aws:ecs:us-east-1:123456789:cluster/prod", "name": "prod", "region": "us-east-1", "accountID": "123456789", "status": "connected"}},
+			"response": []map[string]any{{"clusterARN": "arn:aws:ecs:us-east-1:123456789:cluster/prod", "clusterName": "prod", "region": "us-east-1", "awsAccountID": "123456789", "operatorStatus": "HEALTHY", "lastKeepAlive": "2026-11-29T10:00:00Z"}},
 			"total":    map[string]any{"value": 1},
 		})
 	}))
@@ -49,7 +49,7 @@ func TestECSList_PostsList(t *testing.T) {
 	if err := root.ExecuteContext(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), "prod") {
+	if !strings.Contains(stdout.String(), "prod") || !strings.Contains(stdout.String(), "HEALTHY") {
 		t.Fatalf("output missing expected field: %s", stdout.String())
 	}
 }

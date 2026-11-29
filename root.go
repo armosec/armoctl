@@ -52,7 +52,7 @@ Hosts:
   (e.g. api.us.armosec.io, api-dev.armosec.io).
 
   --api-url is the legacy backend host (default cloud.armosec.io)
-  used by the ECS operator install and the version-check. Override
+  used by the credentials prompt and the version-check. Override
   this if you run ECS commands against a non-default tenant
   (e.g. cloud.us.armosec.io, cloud-dev.armosec.io). On production
   the two hosts share a region prefix (api.us / cloud.us); on dev
@@ -107,7 +107,7 @@ func init() {
 	configureCmd.Flags().String("access-key", "", "ARMO Access Key (avoid in shell history; prefer --access-key-stdin)")
 	configureCmd.Flags().Bool("access-key-stdin", false, "Read the access key from stdin (recommended for scripts/AI agents)")
 	configureCmd.Flags().String("api-base-url", "", "Agent-bridge API host — used by every armoctl skill cluster (default api.armosec.io)")
-	configureCmd.Flags().String("api-url", "", "Legacy backend host — used by ECS operator install and the version-check (default cloud.armosec.io)")
+	configureCmd.Flags().String("api-url", "", "Legacy backend host — used by the credentials prompt and the version-check (default cloud.armosec.io)")
 
 	rootCmd.AddCommand(ecscmd.EcsCmd)
 	rootCmd.AddCommand(configureCmd)

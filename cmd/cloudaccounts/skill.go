@@ -11,8 +11,9 @@ func init() {
 		Summary: "Cloud accounts is the AWS-side onboarding surface. Today it covers ECS account " +
 			"connection state; future cloud surfaces (EKS, GCP) will land here.",
 		FieldNotes: map[string]string{
-			"status": "Connection status: connected / pending / failed. 'pending' means CloudFormation " +
-				"rollout is still in progress.",
+			"operatorStatus": "PENDING: registered, the ECS operator has not reported yet (the CloudFormation " +
+				"stack is missing or still starting). HEALTHY: the operator reports in. DISCONNECTED: no " +
+				"keepalive for 30 minutes. Connect a cluster with 'armoctl ecs cluster connect'.",
 		},
 		Cheatsheet: convertCheatsheet(Cheatsheet()),
 		Recipes: []skillmeta.Recipe{
