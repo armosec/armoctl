@@ -42,7 +42,9 @@ runtime-detection sidecar to Fargate tasks.
 | `ecs cluster disconnect -c <arn>` | Deletes the stack, then removes the cluster from ARMO |
 
 `ecs operator install | uninstall | status | upgrade` are hidden, deprecated
-aliases of the same commands.
+aliases of the same commands. They use the new stack name too: for a stack
+created by an older armoctl (`armo-operator-<cluster>`), pass
+`--stack-name armo-operator-<cluster>` to `uninstall` and `status`.
 
 `connect`, `upgrade` and `disconnect` honour the global `--dry-run` (print what
 would happen, change nothing) and `--yes` (skip the confirmation prompt, needed

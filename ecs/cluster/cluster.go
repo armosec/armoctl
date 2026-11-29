@@ -50,6 +50,11 @@ func init() {
 		"upgrade":    newUpgradeCmd("upgrade"),
 	} {
 		alias.Deprecated = "use 'armoctl ecs cluster " + newName + "'"
+		if newName == "disconnect" || newName == "status" {
+			// These default to the new stack name; stacks created by the
+			// former 'operator install' are named armo-operator-<cluster>.
+			alias.Deprecated += ". For a stack created by an older armoctl, pass --stack-name armo-operator-<cluster-name>"
+		}
 		OperatorCmd.AddCommand(alias)
 	}
 }
