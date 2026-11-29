@@ -97,11 +97,33 @@ Configure credentials once with `armoctl configure` (see [Configure once](#confi
 
 ## 📋 Commands
 
+### `ecs cluster connect` — Connect an ECS cluster to ARMO
+
+Registers the cluster with ARMO (it appears on the Accounts page) and deploys ARMO's CloudFormation stack, the same one the ARMO UI launches: the ECS operator, plus the node agent on EC2 clusters. Works on EC2 and Fargate-only clusters; on Fargate the launch type and the operator's networking are detected from the cluster and shown for confirmation.
+
+```bash
+# Connect (asks for confirmation)
+armoctl ecs cluster connect -c arn:aws:ecs:us-east-1:123456789012:cluster/my-cluster
+
+# Preview only
+armoctl ecs cluster connect -c <cluster-arn> --dry-run
+
+# Fargate with explicit networking and stack tags, no prompt
+armoctl ecs cluster connect -c <cluster-arn> --launch-type FARGATE \
+  --subnets subnet-0abc,subnet-0def --security-groups sg-0123 --tags Owner=me --yes
+
+armoctl ecs cluster status -c <cluster-arn>      # ARMO's view and the stack status
+armoctl ecs cluster upgrade -c <cluster-arn>     # move to ARMO's current template
+armoctl ecs cluster disconnect -c <cluster-arn>  # delete the stack and the registration
+```
+
+See [docs/features/ecs-cluster-connect.md](docs/features/ecs-cluster-connect.md).
+
 ### `ecs patch` — Patch a task definition file
 
 Takes a task definition JSON, injects the ARMO ptrace sidecar, and outputs the patched version.
 
-Run `armoctl ecs operator install -c <cluster-arn>` for the cluster first: it registers the cluster with ARMO and grants your AWS account pull access to ARMO's agent images in that region. The agent image (`<ARMO ECR>/ecs-ptrace-agent:<version>`) comes from the ARMO API for the region of the task-definition ARN you pass, or else of your AWS config (`AWS_REGION` or your profile); see [docs/features/ecs-image-resolution.md](docs/features/ecs-image-resolution.md).
+Connect the cluster first, with `armoctl ecs cluster connect -c <cluster-arn>` or in the ARMO UI: that registers the cluster with ARMO and grants your AWS account pull access to ARMO's agent images in that region. The agent image (`<ARMO ECR>/ecs-ptrace-agent:<version>`) comes from the ARMO API for the region of the task-definition ARN you pass, or else of your AWS config (`AWS_REGION` or your profile); see [docs/features/ecs-image-resolution.md](docs/features/ecs-image-resolution.md).
 
 ```bash
 # From a file
@@ -165,7 +187,7 @@ The image ENTRYPOINT/CMD copied into the task definition is a snapshot: if a con
 | `--access-key` | `ARMO_ACCESS_KEY` | ARMO API access key. Avoid in shell history; prefer `--access-key-stdin`. |
 | `--access-key-stdin` | | Read the access key from stdin. Recommended for scripts and AI agents. |
 | `--api-base-url` | `ARMO_API_BASE_URL` | Agent-bridge API host used by every skill cluster (default: `api.armosec.io`). |
-| `--api-url` | `ARMO_API_URL` | Legacy backend host passed to the ECS operator and used by version-check (default: `cloud.armosec.io`). |
+| `--api-url` | `ARMO_API_URL` | Legacy backend host used by the credentials prompt and version-check (default: `cloud.armosec.io`). |
 
 Env vars are also honored by the rest of armoctl at runtime, regardless of whether `armoctl configure` was used.
 

@@ -10,8 +10,8 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/armosec/armoctl/cmd/cliclient"
+	"github.com/armosec/armoctl/ecs/cluster"
 	"github.com/armosec/armoctl/ecs/imageconfig"
-	"github.com/armosec/armoctl/ecs/operator"
 	"github.com/armosec/armoctl/ecs/patcher"
 	"github.com/armosec/armoctl/internal/config"
 	"github.com/armosec/armoctl/internal/sensors"
@@ -34,7 +34,7 @@ func init() {
 	EcsCmd.PersistentFlags().String("agent-image", "", "Agent sidecar image")
 	EcsCmd.PersistentFlags().Bool("volume-fixer", false, "Include a volume-fixer init container to chmod the shared volume")
 
-	EcsCmd.AddCommand(operator.OperatorCmd)
+	EcsCmd.AddCommand(cluster.ClusterCmd, cluster.OperatorCmd)
 }
 
 // patchOpts builds PatchOptions from command flags.

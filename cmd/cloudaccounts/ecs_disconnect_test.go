@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -60,7 +61,7 @@ func TestECSDisconnect_DryRun(t *testing.T) {
 func TestECSDisconnect_Yes(t *testing.T) {
 	var capturedMethod string
 	var capturedPath string
-	var capturedQuery string
+	var capturedQuery, capturedBody string
 	var hits int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +69,8 @@ func TestECSDisconnect_Yes(t *testing.T) {
 		capturedMethod = r.Method
 		capturedPath = r.URL.Path
 		capturedQuery = r.URL.RawQuery
+		b, _ := io.ReadAll(r.Body)
+		capturedBody = string(b)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`["disconnected"]`))
 	}))
@@ -96,8 +99,12 @@ func TestECSDisconnect_Yes(t *testing.T) {
 	if !strings.HasSuffix(capturedPath, "/api/v1/accounts/ecs") {
 		t.Errorf("path: got %s", capturedPath)
 	}
-	if !strings.Contains(capturedQuery, "clusterARN=") {
-		t.Errorf("query: got %s, want clusterARN", capturedQuery)
+	if strings.Contains(capturedQuery, "clusterARN=") {
+		t.Errorf("query: got %s; the ARN belongs in the body", capturedQuery)
+	}
+	var sent map[string]string
+	if err := json.Unmarshal([]byte(capturedBody), &sent); err != nil || sent["clusterARN"] != "arn:aws:ecs:us-east-1:123456789:cluster/prod" {
+		t.Errorf("body: got %q, want JSON with clusterARN", capturedBody)
 	}
 
 	var result map[string]any

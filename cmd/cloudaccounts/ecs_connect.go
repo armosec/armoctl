@@ -13,7 +13,7 @@ import (
 func ECSConnectCmd(clientFor cliclient.ClientFor) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "connect [cluster-arn]",
-		Short: "Get the CloudFormation install link for an ECS cluster",
+		Short: "Print the CloudFormation install link of a registered ECS cluster (to connect a cluster, use 'armoctl ecs cluster connect')",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return &clierr.Error{Code: clierr.CodeBadInput, Msg: "connect requires the cluster ARN"}

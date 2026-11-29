@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 
 	"github.com/armosec/armoctl/cmd/cliclient"
@@ -18,7 +17,7 @@ import (
 func ECSDisconnectCmd(clientFor cliclient.ClientFor) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "disconnect [cluster-arn]",
-		Short: "Disconnect an ECS cluster from ARMO",
+		Short: "Remove an ECS cluster from ARMO (registration only; 'armoctl ecs cluster disconnect' also deletes the stack)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return &clierr.Error{Code: clierr.CodeBadInput, Msg: "disconnect requires the cluster ARN"}
@@ -27,7 +26,8 @@ func ECSDisconnectCmd(clientFor cliclient.ClientFor) *cobra.Command {
 			cli := clientFor(cmd)
 			m := cliflags.ReadMutation(cmd)
 			path := "/accounts/ecs"
-			query := url.Values{"clusterARN": {clusterARN}}
+			// The backend reads the ARN from the JSON body, not the query.
+			body := map[string]string{"clusterARN": clusterARN}
 
 			return safety.Wrap(cmd.Context(), safety.Args{
 				Command: "cloudaccounts.ecs.disconnect",
@@ -36,10 +36,10 @@ func ECSDisconnectCmd(clientFor cliclient.ClientFor) *cobra.Command {
 				Tty:     term.IsTerminal(int(os.Stdin.Fd())),
 				Stdout:  cmd.OutOrStdout(),
 				Stderr:  cmd.ErrOrStderr(),
-				Preview: map[string]any{"method": "DELETE", "url": path + "?clusterARN=" + clusterARN},
+				Preview: map[string]any{"method": "DELETE", "url": path, "body": body},
 				ArgsLog: "clusterARN=" + clusterARN,
 				Exec: func(ctx context.Context) (any, safety.ExecMeta, error) {
-					resp, err := cli.Do(ctx, http.MethodDelete, path, query, nil)
+					resp, err := cli.Do(ctx, http.MethodDelete, path, nil, body)
 					if err != nil {
 						return nil, safety.ExecMeta{}, err
 					}
