@@ -71,10 +71,12 @@ func buildCreateStackInput(in StackInput) *cloudformation.CreateStackInput {
 		params = append(params, cftypes.Parameter{ParameterKey: aws.String(key), ParameterValue: aws.String(in.Params[key])})
 	}
 
-	tagValues := map[string]string{managedByTagKey: "armoctl"}
+	// The managed-by tag is armoctl's own: a user tag cannot replace it.
+	tagValues := make(map[string]string, len(in.Tags)+1)
 	for k, v := range in.Tags {
 		tagValues[k] = v
 	}
+	tagValues[managedByTagKey] = "armoctl"
 	tags := make([]cftypes.Tag, 0, len(tagValues))
 	for _, key := range sortedKeys(tagValues) {
 		tags = append(tags, cftypes.Tag{Key: aws.String(key), Value: aws.String(tagValues[key])})

@@ -170,6 +170,7 @@ type connectDeps struct {
 	register    func(ctx context.Context, clusterARN string) (link string, created bool, err error)
 	deregister  func(ctx context.Context, clusterARN string) error
 	createStack func(ctx context.Context, in StackInput) error
+	stackExists func(ctx context.Context, region, stackName string) (bool, error)
 	waitStack   func(ctx context.Context, region, stackName string) (*StackOutput, error)
 	logf        func(format string, args ...any)
 }
@@ -217,6 +218,13 @@ func runConnect(ctx context.Context, d connectDeps, plan *connectPlan) (result m
 
 	in := StackInput{Region: plan.Cluster.Region, StackName: stack.StackName, TemplateURL: stack.TemplateURL, Params: params, Tags: plan.Tags}
 	if err := d.createStack(ctx, in); err != nil {
+		// The request may have reached CloudFormation even though it came
+		// back as an error (timeout, interrupted). Only a create that left
+		// no stack behind is safe to undo.
+		if exists, checkErr := d.stackExists(context.WithoutCancel(ctx), in.Region, in.StackName); checkErr != nil || exists {
+			undo = false
+			return nil, fmt.Errorf("%w\nThe stack may still have been created; run 'armoctl ecs cluster status -c %s'", err, plan.Cluster.ARN)
+		}
 		return nil, err
 	}
 	d.logf("Stack %s creation started. Waiting for completion...\n", stack.StackName)
@@ -289,6 +297,7 @@ func runConnectCmd(cmd *cobra.Command, _ []string) error {
 			return deregisterCluster(ctx, client, clusterARN)
 		},
 		createStack: CreateStack,
+		stackExists: StackExists,
 		waitStack: func(ctx context.Context, region, stackName string) (*StackOutput, error) {
 			return WaitForStackCreate(ctx, region, stackName, progressPrinter(cmd))
 		},

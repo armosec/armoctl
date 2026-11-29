@@ -13,14 +13,15 @@ import (
 var testCluster = &ClusterInfo{ARN: testClusterARN, Region: "us-east-1", AccountID: "123456789012", ClusterName: "my-cluster"}
 
 type connectRecorder struct {
-	created      bool
-	registerErr  error
-	link         string
-	createErr    error
-	waitErr      error
-	gotStack     *StackInput
-	deregistered int
-	waited       int
+	created       bool
+	registerErr   error
+	link          string
+	createErr     error
+	waitErr       error
+	gotStack      *StackInput
+	deregistered  int
+	waited        int
+	stackAfterErr bool
 }
 
 func (r *connectRecorder) deps() connectDeps {
@@ -34,6 +35,7 @@ func (r *connectRecorder) deps() connectDeps {
 			r.gotStack = &in
 			return r.createErr
 		},
+		stackExists: func(context.Context, string, string) (bool, error) { return r.stackAfterErr, nil },
 		waitStack: func(context.Context, string, string) (*StackOutput, error) {
 			r.waited++
 			return &StackOutput{Outputs: map[string]string{"EcsOperatorServiceArn": "arn:svc"}}, r.waitErr
@@ -122,6 +124,8 @@ func TestRunConnect_FailureUndoesOnlyOwnRegistration(t *testing.T) {
 		{"register failed before creating", connectRecorder{registerErr: boom}, 0},
 		{"unreadable link, created", connectRecorder{created: true, link: "https://nope"}, 1},
 		{"create failed, created", connectRecorder{created: true, link: testLink(), createErr: boom}, 1},
+		// CreateStack errored but the stack is there: the outcome is unknown, keep the registration.
+		{"create errored but stack exists, created", connectRecorder{created: true, link: testLink(), createErr: boom, stackAfterErr: true}, 0},
 		{"create failed, already registered", connectRecorder{link: testLink(), createErr: boom}, 0},
 		{"stack rolled back, created", connectRecorder{created: true, link: testLink(), waitErr: &StackFailedError{Status: "ROLLBACK_COMPLETE"}}, 1},
 		{"stack rolled back, already registered", connectRecorder{link: testLink(), waitErr: &StackFailedError{Status: "ROLLBACK_COMPLETE"}}, 0},

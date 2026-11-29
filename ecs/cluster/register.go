@@ -141,7 +141,10 @@ func deregisterAndWait(ctx context.Context, c *apiclient.Client, clusterARN stri
 		case <-ticker.C:
 		}
 		entry, err := listedCluster(ctx, c, clusterARN)
-		if err == nil && entry == nil {
+		if err != nil {
+			return true, fmt.Errorf("ARMO accepted the removal of cluster %s, but checking that it is gone failed: %w", clusterARN, err)
+		}
+		if entry == nil {
 			return true, nil
 		}
 		if time.Now().After(deadline) {

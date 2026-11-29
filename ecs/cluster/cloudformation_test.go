@@ -12,7 +12,7 @@ func TestBuildCreateStackInput(t *testing.T) {
 	in := buildCreateStackInput(StackInput{
 		Region: "us-east-1", StackName: "armo-ecs-c1", TemplateURL: "https://bucket/t.yaml",
 		Params: map[string]string{"LaunchType": "FARGATE", "ClusterName": "c1"},
-		Tags:   map[string]string{"Owner": "me"},
+		Tags:   map[string]string{"Owner": "me", managedByTagKey: "someone-else"},
 	})
 	if aws.ToString(in.StackName) != "armo-ecs-c1" || aws.ToString(in.TemplateURL) != "https://bucket/t.yaml" || in.TemplateBody != nil {
 		t.Errorf("stack name / template: %+v", in)

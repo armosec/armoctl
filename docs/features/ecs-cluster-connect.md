@@ -82,8 +82,8 @@ when stdin is not a terminal).
    `armo.io/managed-by=armoctl` as stack tags (CloudFormation propagates them
    to the resources), and wait for it.
 5. **On failure**, if this run registered the cluster and no stack came of it
-   (the link was unusable, `CreateStack` was rejected, or the stack reached a
-   failed status), the registration is removed again, so no never-connected
+   (the link was unusable, `CreateStack` was rejected and left no stack, or
+   the stack reached a failed status), the registration is removed again, so no never-connected
    cluster is left on the Accounts page. A cluster that was already registered
    is left alone. If the wait is interrupted or AWS becomes unreachable, the
    outcome is unknown and the registration stays; `ecs cluster status` shows
